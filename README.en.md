@@ -18,17 +18,74 @@ The project does not distribute or automatically download vendor ISOs or license
 - Generate an Ubuntu Server custom ISO with media-root `autoinstall.yaml` and xorriso boot-image replay.
 - Use the same engine via CLI or a loopback-only browser UI. The application has no automatic ISO downloader.
 
-## Install and run
+## Linux host for the builder
 
-Ubuntu Server 22.04/24.04 and Debian 12 are target platforms. GitHub Actions passed on Ubuntu 22.04/24.04 runners and in a Debian 12 container. Python 3.10+, `python3-venv`, OpenSSL and **xorriso** are required.
+For a new VM, start with **Ubuntu Server 24.04 LTS (amd64), 2 vCPUs, 4 GiB RAM and a 25 GiB system disk plus ISO storage**. This project recommendation assumes one build at a time. Allow another 10 GiB for one local Ubuntu source and output pair, then add space for every other image you keep.
+
+| Builder OS | Base kernel series | Observed `uname -srm` in CI | CI Python |
+|---|---|---|---|
+| Ubuntu Server 24.04 LTS | 6.8 | `Linux 7.0.0-1020-azure x86_64` | 3.12.3 |
+| Ubuntu Server 22.04 LTS | 5.15 | `Linux 6.8.0-1073-azure x86_64` | 3.10.12 |
+| Debian 12 (Bookworm) | 6.1 | `Linux 7.0.0-1020-azure x86_64`¹ | 3.11.2 |
+
+¹ Debian 12 ran in a container sharing the Ubuntu host kernel. Cloud and HWE kernels can differ from the base versions. Use a security-patched distribution kernel. The builder has no kernel version pin. ARM64 is unverified.
+
+Kernel and test references · [Ubuntu](https://ubuntu.com/kernel/lifecycle) · [Debian](https://www.debian.org/News/2023/20230610) · [CI](https://github.com/kid-boy/veeam-iso-builder/actions/runs/49119089931) · [Test details](docs/TEST_RESULTS.md)
+
+### Check the host before installation
+
+```bash
+grep -E '^(PRETTY_NAME|ID|VERSION_ID)=' /etc/os-release
+uname -srm
+nproc
+free -h
+df -h . "$HOME"
+```
+
+Read the distribution and release from `/etc/os-release`. The three fields in `uname -srm` identify the kernel name, release and machine architecture. Share this shorter output in public issues because `uname -a` includes the hostname. Check available CPUs with `nproc`, memory with `free -h` and available disk space with `df -h`. Minimal systems may need the optional `procps` package for `free`.
+
+- **Response ISOs** contain small configuration files and, for Windows, a script. The original product media stay separate.
+- **Ubuntu custom ISOs** require at least the source size plus 16 MiB free on the output filesystem to pass the space check. For a 4 GiB source, allow 5 GiB free for output and headroom, or about 9 GiB total when storing both on the same disk.
+- **Paths** require read access to the source and write access to the output and temporary directories. Choose local ext4 or XFS for output. The builder uses hard links to prevent overwrites and file permissions to protect results. Check separate volumes with `df -h /path/to/output`.
+
+### Required software and installation
+
+An HTTPS clone needs Git and CA certificates. The builder uses Bash, Python 3.10 or newer with `python3-venv`, OpenSSL with `openssl passwd -6` and **xorriso**. It uses the Python standard library and runs without a local PostgreSQL server or a desktop.
+
+On Ubuntu or Debian, install missing packages as an administrator.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git ca-certificates bash python3 python3-venv openssl xorriso
+```
+
+Run the following as a regular user. If you already cloned the repository, `./install.sh --install-system` can install Python, venv, OpenSSL and xorriso and finish setup.
 
 ```bash
 git clone https://github.com/kid-boy/veeam-iso-builder.git
 cd veeam-iso-builder
 chmod +x install.sh run.sh
 ./install.sh
-# Install missing system packages when sudo is available:
-# ./install.sh --install-system
+```
+
+### Verify the installation
+
+Run these checks from the repository root before launching the web UI. The tests temporarily use local port `8765`.
+
+```bash
+.venv/bin/python --version
+openssl version
+xorriso -version
+./run.sh --help
+./run.sh settings
+PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
+```
+
+Check the virtual environment's Python version and the configured paths. Expect 10 tests and `OK` with no skips. The suite uses synthetic media and does not verify a Veeam product installation.
+
+## Run
+
+```bash
 ./run.sh
 ```
 
@@ -49,6 +106,21 @@ Open `http://127.0.0.1:8765/` on the host. For a headless server, use `ssh -L 87
 ```
 
 Paths refer to the Linux machine running the application. `verify` compares with the hash calculated at registration; separately compare against trusted vendor checksums. Settings do not automatically copy or move files.
+
+## Target VM operating systems and resources
+
+The Veeam figures below follow the requirements for build 13.2.0.193. Use a separate, empty VM. The original VSA and VIA images install Veeam JeOS directly. Skip any Ubuntu or Debian preinstallation on those targets.
+
+| Installation target | CPU and memory | Disk and deployment |
+|---|---|---|
+| [VSA backup server](https://helpcenter.veeam.com/docs/vbr/userguide/system_requirements_backup_server.html?ver=13) | Standard minimum 8 vCPUs, 16 GB RAM (20 GB recommended) plus 500 MB per concurrent job | System and data disks of at least 240 GB each. A 480 GB system SSD is recommended for small environments |
+| [VIA infrastructure server](https://helpcenter.veeam.com/docs/vbr/userguide/system_requirements_via.html?ver=13) | At least 2 vCPUs at 1 GHz or faster, 8 GB RAM | Standard deployment requires system and data disks of at least 120 GB each. See single-disk option below |
+| [Windows VBR](https://helpcenter.veeam.com/docs/vbr/userguide/system_requirements_backup_server.html?ver=13) · suggested lab OS Windows Server 2022 or 2025 x64 | At least 8 vCPUs, 16 GB RAM (20 GB recommended) plus 500 MB per concurrent job | In addition to Windows and the database, budget 5 GB for VBR, at least 10 GB for logs, 10 GB per 100 VMs for the catalog and preferably at least 100 GB for Instant Recovery cache |
+| [Ubuntu Server 24.04 LTS amd64](https://ubuntu.com/server/docs/reference/installation/system-requirements/) | Sample lab VM with 2 vCPUs and 4 GiB RAM | Allow a blank disk of 25 GiB or more. Boot tested with 24.04.3 |
+
+- **VSA/VIA** require x86-64, UEFI and two virtual CD/DVD drives for this VM workflow. Additional disks can be erased too. Plan for at least 1 Gbps for on-site backup and replication.
+- **VSA** allows 6 vCPUs and 16 GB RAM for small environments with up to five workloads. **VIA** allows omitting the second disk with `--via-single-disk`. Add backup storage after installation to use a single-disk appliance as a hardened repository.
+- **Windows** requires Windows Installer 5.0 or later. Check VBR setup prerequisites including .NET Framework 4.8, .NET 10 runtimes and Visual C++ and use the bundled PostgreSQL. Allow additional space for the OS, database, updates and backups. Scale resources to workload concurrency.
 
 ## VSA / VIA
 

@@ -27,9 +27,48 @@ Veeam 13 무인 설치에 사용할 응답 미디어를 Linux에서 생성하고
 - **Ubuntu Server**: 원본에 `autoinstall.yaml`을 추가한 새 ISO를 생성하고 BIOS/UEFI 부팅 항목을 확인합니다. Veeam Appliance에는 이 방식을 사용하지 않습니다.
 - **CLI와 웹 UI**: 동일한 생성 엔진을 사용합니다. 웹 UI는 `127.0.0.1`에만 바인딩됩니다.
 
-## 요구사항 및 설치
+## 빌더를 설치할 Linux 서버
 
-대상 환경은 Ubuntu Server 22.04/24.04, Debian 12입니다. GitHub Actions에서 Ubuntu 22.04·24.04 및 Debian 12 컨테이너 테스트가 통과했습니다. Python 3.10 이상, `python3-venv`, OpenSSL, **xorriso**가 필요합니다.
+새 VM에는 **Ubuntu Server 24.04 LTS (amd64), 2 vCPU, RAM 4 GiB, 시스템 디스크 25 GiB와 별도 ISO 공간**을 권장합니다. 한 번에 ISO 한 개를 만드는 경우의 프로젝트 권장값입니다. Ubuntu 원본 한 개와 결과물 한 개를 로컬에 함께 두려면 우선 10 GiB를 확보하고, 다른 ISO는 파일 크기만큼 추가하세요.
+
+| 빌더 OS | 배포판 기본 커널 계열 | CI에서 확인한 `uname -srm` | CI Python |
+|---|---|---|---|
+| Ubuntu Server 24.04 LTS | 6.8 | `Linux 7.0.0-1020-azure x86_64` | 3.12.3 |
+| Ubuntu Server 22.04 LTS | 5.15 | `Linux 6.8.0-1073-azure x86_64` | 3.10.12 |
+| Debian 12 (Bookworm) | 6.1 | `Linux 7.0.0-1020-azure x86_64`¹ | 3.11.2 |
+
+¹ Debian 12는 Ubuntu 호스트의 커널을 공유하는 컨테이너에서 검증했습니다. 배포판 기본 커널과 클라우드·HWE 커널은 다를 수 있습니다. 보안 업데이트를 적용한 배포판 커널을 사용하세요. 특정 커널 버전을 요구하지 않습니다. ARM64는 미검증입니다.
+
+커널 및 검증 근거 · [Ubuntu](https://ubuntu.com/kernel/lifecycle) · [Debian](https://www.debian.org/News/2023/20230610) · [CI](https://github.com/kid-boy/veeam-iso-builder/actions/runs/49119089931) · [상세 테스트 결과](docs/TEST_RESULTS.md)
+
+### 설치 전 환경 확인
+
+```bash
+grep -E '^(PRETTY_NAME|ID|VERSION_ID)=' /etc/os-release
+uname -srm
+nproc
+free -h
+df -h . "$HOME"
+```
+
+배포판과 버전은 `/etc/os-release`에서 확인합니다. `uname -srm`은 커널 이름·릴리스·아키텍처를 순서대로 표시합니다. `uname -a`에는 호스트명이 포함되므로 공개 이슈에는 `uname -srm` 결과를 사용하세요. `nproc`은 사용 가능한 CPU 수, `free -h`는 메모리, `df -h`는 파일시스템 여유 공간을 보여줍니다. 최소 설치 환경에서 `free`가 없으면 `procps` 패키지가 필요합니다.
+
+- **응답 ISO**에는 설정 파일과 Windows용 실행 스크립트 등 작은 파일만 들어갑니다. VSA/VIA 및 Windows 원본 ISO를 복사하지 않습니다.
+- **Ubuntu 커스텀 ISO**는 출력 파일시스템에 원본 크기 + 16 MiB 이상이 있어야 빌드를 시작합니다. 작업 여유분을 포함해 원본 4 GiB라면 출력용으로 5 GiB 이상을 비워 두세요. 같은 디스크에 원본도 보관하면 합계 약 9 GiB가 필요합니다.
+- **저장 경로**는 원본 읽기, 출력·임시 폴더 쓰기 권한이 필요합니다. 결과물을 덮어쓰지 않도록 하드 링크를 사용하므로 출력에는 하드 링크와 파일 권한을 지원하는 로컬 ext4 또는 XFS를 권장합니다. 별도 볼륨은 `df -h /실제/출력/경로`로 확인하세요.
+
+### 필수 소프트웨어와 설치
+
+HTTPS로 복제할 때 Git과 CA 인증서가 필요합니다. 빌더는 Bash, Python 3.10 이상과 `python3-venv`, `openssl passwd -6`을 지원하는 OpenSSL, **xorriso**를 사용합니다. 별도 Python 패키지나 PostgreSQL 서버는 빌더에 설치할 필요가 없습니다. CLI는 데스크톱 없이 동작합니다.
+
+Ubuntu/Debian에서 패키지가 부족하면 관리자 권한으로 준비합니다.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git ca-certificates bash python3 python3-venv openssl xorriso
+```
+
+이후 일반 사용자로 실행하세요. Git으로 이미 복제했다면 `./install.sh --install-system`으로 Python, venv, OpenSSL, xorriso를 설치하고 초기 설정까지 진행할 수도 있습니다.
 
 ```bash
 git clone https://github.com/kid-boy/veeam-iso-builder.git
@@ -38,13 +77,20 @@ chmod +x install.sh run.sh
 ./install.sh
 ```
 
-시스템 패키지가 없다면 먼저 설치하거나, sudo를 사용할 수 있는 환경에서 다음 명령을 실행하세요.
+### 설치 검증
+
+웹 UI를 실행하기 전에 저장소 루트에서 확인하세요. 자동 테스트가 잠시 로컬 포트 `8765`를 사용합니다.
 
 ```bash
-./install.sh --install-system
+.venv/bin/python --version
+openssl version
+xorriso -version
+./run.sh --help
+./run.sh settings
+PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ```
 
-프로그램 실행과 ISO 생성에는 일반 사용자 권한을 사용합니다.
+가상환경의 Python 버전과 실제 저장 경로를 확인하세요. 현재 버전은 테스트 10개를 모두 실행한 뒤 `OK`가 표시되면 정상입니다. 이 테스트는 모의 ISO로 빌더 동작을 검증합니다. 실제 Veeam 설치는 별도 검증이 필요합니다.
 
 ## 실행
 
@@ -91,6 +137,21 @@ ssh -L 8765:127.0.0.1:8765 user@server
 ./run.sh settings --set output /srv/iso-output
 ./run.sh settings --set temporary /srv/iso-tmp
 ```
+
+## 설치 대상 VM의 OS와 리소스
+
+Veeam 제품 사양은 13.2.0.193 문서 기준입니다. 빌더와 분리된 빈 VM을 사용하세요. VSA와 VIA는 원본 ISO에 포함된 Veeam JeOS를 설치합니다. Ubuntu나 Debian을 미리 설치할 필요가 없습니다.
+
+| 설치 대상 | CPU와 메모리 | 디스크 및 설치 조건 |
+|---|---|---|
+| [VSA 백업 서버](https://helpcenter.veeam.com/docs/vbr/userguide/system_requirements_backup_server.html?ver=13) | 기본 최소 8 vCPU, RAM 16 GB(20 GB 권장) + 동시 작업당 500 MB | 시스템·데이터 디스크 각각 최소 240 GB. 소규모 환경의 시스템 디스크는 480 GB SSD 권장 |
+| [VIA 인프라 서버](https://helpcenter.veeam.com/docs/vbr/userguide/system_requirements_via.html?ver=13) | 최소 2 vCPU(1 GHz 이상), RAM 8 GB | 표준 구성은 시스템·데이터 디스크 각각 최소 120 GB. 단일 디스크 모드는 아래 참고 |
+| [Windows VBR](https://helpcenter.veeam.com/docs/vbr/userguide/system_requirements_backup_server.html?ver=13) · 실습 권장 Windows Server 2022 또는 2025 x64 | 최소 8 vCPU, RAM 16 GB(20 GB 권장) + 동시 작업당 500 MB | Windows와 DB 외에 제품 5 GB, 로그 최소 10 GB, VM 100대당 카탈로그 10 GB, Instant Recovery 캐시 100 GB 이상 권장 |
+| [Ubuntu Server 24.04 LTS amd64](https://ubuntu.com/server/docs/reference/installation/system-requirements/) | 실습 예시 2 vCPU, RAM 4 GiB | 빈 디스크 25 GiB 이상 권장. 24.04.3 ISO로 부팅 초기 단계까지 확인 |
+
+- **VSA/VIA**는 x86-64, UEFI, 가상 CD/DVD 드라이브 2개를 준비하세요. 추가 디스크도 초기화될 수 있습니다. 현장 백업·복제 네트워크는 1 Gbps 이상을 계획하세요.
+- **VSA**는 보호 대상이 5개 이하인 소규모 환경에 한해 6 vCPU와 RAM 16 GB로도 충분하다고 명시돼 있습니다. **VIA**는 `--via-single-disk`를 지정하면 두 번째 디스크를 생략할 수 있습니다. 이 구성으로 Hardened Repository를 사용하려면 설치 후 백업 스토리지를 추가하세요.
+- **Windows**는 Windows Installer 5.0 이상을 확인하세요. VBR 설치 미디어의 필수 구성 요소(.NET Framework 4.8, .NET 10 런타임, Visual C++ 등)와 번들 PostgreSQL을 사용합니다. 용량은 OS, DB, 업데이트, 백업 데이터 및 동시 작업에 맞춰 추가하세요.
 
 ## VSA와 VIA Seed ISO 생성
 
