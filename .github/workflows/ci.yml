@@ -17,6 +17,15 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xorriso openssl python3-venv
       - name: Install
         run: ./install.sh
+      - name: Record builder environment
+        run: |
+          grep -E '^(PRETTY_NAME|ID|VERSION_ID)=' /etc/os-release
+          uname -srm
+          git --version
+          bash -c 'echo "Bash $BASH_VERSION"'
+          .venv/bin/python --version
+          openssl version
+          xorriso -version
       - name: Unit and ISO integration tests
         run: PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
       - name: CLI smoke test
@@ -30,6 +39,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install
         run: ./install.sh
+      - name: Record builder environment
+        run: |
+          grep -E '^(PRETTY_NAME|ID|VERSION_ID)=' /etc/os-release
+          uname -srm
+          git --version
+          bash -c 'echo "Bash $BASH_VERSION"'
+          .venv/bin/python --version
+          openssl version
+          xorriso -version
       - name: Unit and ISO integration tests
         run: PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
       - name: CLI smoke test
