@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "veeam-iso-builder-community"
+version = "0.2.0"
+requires-python = ">=3.10"
+description = "Unofficial Veeam unattended media builder"
+license = {text = "MIT"}
+dependencies = []
+
+[project.scripts]
+veeam-iso-builder = "veeam_iso_builder.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
