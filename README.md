@@ -20,12 +20,13 @@ Veeam 13 무인 설치에 사용할 응답 미디어를 Linux에서 생성하고
 
 ## 주요 기능
 
-- **Source Media Manager**: ISO 파일 또는 폴더 재귀 등록, 목록 조회·삭제, JSON/CSV 가져오기·내보내기, 중복 탐지, 크기 및 SHA-256 확인. 목록에서 지워도 원본 파일은 삭제하지 않습니다.
+- **Source Media Manager**: ISO 파일 또는 폴더 재귀 등록, 목록 조회·삭제, JSON/CSV 가져오기·내보내기, 중복 탐지, 크기 및 SHA-256 확인, 제품사 공식 SHA-256 비교. 폴더 검색이나 가져오기 중 손상된 파일은 건너뛰고 사유를 표시합니다. 목록에서 지워도 원본 파일은 삭제하지 않습니다.
 - **ISO 분석**: 볼륨 이름과 El Torito BIOS/UEFI 부팅 항목을 확인합니다. 제품 종류는 파일명과 볼륨 이름을 이용한 *추정*이며 자동 판별 결과만으로 제품이나 버전을 확정할 수 없습니다.
 - **VSA/VIA**: Veeam 문서에 나온 별도 `cidata` Seed ISO를 각각 생성합니다. 원본 Appliance ISO는 수정하지 않습니다.
 - **Windows VBR**: 사용자가 준비한 Veeam 13 원본의 응답 파일 템플릿을 사용해 PostgreSQL 기반 설치용 응답 미디어를 생성합니다. MSSQL 선택 및 설치 기능은 없습니다.
-- **Ubuntu Server**: 원본에 `autoinstall.yaml`을 추가한 새 ISO를 생성하고 BIOS/UEFI 부팅 항목을 확인합니다. Veeam Appliance에는 이 방식을 사용하지 않습니다.
-- **CLI와 웹 UI**: 동일한 생성 엔진을 사용합니다. 웹 UI는 `127.0.0.1`에만 바인딩됩니다.
+- **Ubuntu Server**: 원본에 `autoinstall.yaml`을 추가한 새 ISO를 생성하고 BIOS/UEFI 부팅 항목을 확인합니다. SSH 공개키를 등록하고 SSH 비밀번호 로그인을 차단할 수 있습니다. Veeam Appliance에는 이 방식을 사용하지 않습니다.
+- **CLI와 웹 UI**: 동일한 생성 엔진을 사용합니다. 웹 UI는 `127.0.0.1`에만 바인딩되며 실행할 때마다 바뀌는 접속 토큰이 필요합니다.
+- **빌드 기록**: 성공과 실패를 모두 기록합니다. `./run.sh history`나 웹 UI에서 확인하며, 비밀번호와 오류 본문은 기록하지 않습니다.
 
 ## 빌더를 설치할 Linux 서버
 
@@ -90,7 +91,7 @@ xorriso -version
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ```
 
-가상환경의 Python 버전과 실제 저장 경로를 확인하세요. 현재 버전은 테스트 10개를 모두 실행한 뒤 `OK`가 표시되면 정상입니다. 이 테스트는 모의 ISO로 빌더 동작을 검증합니다. 실제 Veeam 설치는 별도 검증이 필요합니다.
+가상환경의 Python 버전과 실제 저장 경로를 확인하세요. 현재 버전은 테스트 20개를 모두 실행한 뒤 `OK`가 표시되면 정상입니다. 이 테스트는 모의 ISO로 빌더 동작을 검증합니다. 실제 Veeam 설치는 별도 검증이 필요합니다.
 
 ## 실행
 
@@ -98,13 +99,19 @@ PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ./run.sh
 ```
 
-브라우저에서 `http://127.0.0.1:8765/`를 엽니다. GUI 없는 원격 Linux 서버라면 사용자 PC에서 SSH 포트 포워딩을 사용하세요.
+터미널에 다음과 같이 접속 주소가 표시됩니다. **토큰이 포함된 주소 전체**를 브라우저에서 여세요.
+
+```text
+Local UI: http://127.0.0.1:8765/?token=<실행할 때마다 바뀌는 값> (Ctrl+C to stop)
+```
+
+접속하면 토큰은 주소창에서 사라지고 쿠키로 대체됩니다. 토큰 없이 접속하면 토큰 입력 화면이 나옵니다. 프로그램을 다시 시작하면 새 주소로 접속해야 합니다. GUI 없는 원격 Linux 서버라면 사용자 PC에서 SSH 포트 포워딩을 사용하세요.
 
 ```bash
 ssh -L 8765:127.0.0.1:8765 user@server
 ```
 
-그 후 사용자 PC 브라우저에서 `http://127.0.0.1:8765/`에 접속합니다. CLI 도움말은 다음과 같습니다.
+그 후 사용자 PC 브라우저에서 터미널에 표시된 주소를 그대로 엽니다. 포트 포워딩의 양쪽 포트 번호는 같아야 합니다. CLI 도움말은 다음과 같습니다.
 
 ```bash
 ./run.sh --help
@@ -112,13 +119,14 @@ ssh -L 8765:127.0.0.1:8765 user@server
 ./run.sh appliance --help
 ```
 
-웹 서버에는 외부 사용자 인증 기능이 없습니다. 네트워크에 직접 노출하지 마세요.
+접속 토큰은 같은 Linux 서버의 다른 로컬 사용자가 웹 UI를 조작하지 못하게 막습니다. 토큰이 포함된 주소를 공유하지 마세요. 통신은 암호화되지 않은 HTTP이므로 네트워크에 직접 노출하지 말고 SSH 포트 포워딩을 사용하세요. 작업은 한 번에 하나씩 실행되며, 실행 중 다른 작업을 요청하면 안내 메시지가 나옵니다.
 
 ## ISO 등록 및 목록 관리
 
 ```bash
 # Linux 서버에서 접근 가능한 파일과 폴더 경로를 입력합니다.
 ./run.sh media add /srv/iso/ubuntu-server.iso
+./run.sh media add /srv/iso/ubuntu-server.iso --sha256 <제품사 공식 SHA-256>
 ./run.sh media scan /mnt/nas/isos
 ./run.sh media list
 ./run.sh media inspect /srv/iso/ubuntu-server.iso
@@ -128,7 +136,9 @@ ssh -L 8765:127.0.0.1:8765 user@server
 ./run.sh media remove /srv/iso/ubuntu-server.iso
 ```
 
-`verify`는 등록 당시 계산한 해시와 현재 파일을 비교합니다. 제품사가 제공한 공식 체크섬과의 비교는 사용자가 별도로 수행하세요. ISO 목록을 가져올 때는 해당 파일을 다시 읽어 해시를 계산합니다. GUI의 경로는 **브라우저를 연 PC가 아니라 프로그램을 실행하는 Linux 서버**의 경로입니다.
+`verify`는 등록 당시 계산한 해시와 현재 파일을 비교합니다. `--sha256`에 제품사가 공개한 값을 지정하면 그 값과도 비교합니다. `add`에서 값이 다르면 등록하지 않고, `verify`에서 다르면 `false`를 출력하고 종료 코드 2를 반환합니다. 공식 값은 제품사 사이트에서 직접 확인하세요. ISO 목록을 가져올 때는 해당 파일을 다시 읽어 해시를 계산합니다.
+
+`scan`과 `import`는 읽을 수 없는 항목을 건너뛰고 나머지를 등록합니다. 건너뛴 항목은 표준 오류에 표시하며 종료 코드는 2입니다. 내보낸 목록은 소유자만 읽을 수 있고, CSV에서는 수식으로 해석될 수 있는 값 앞에 작은따옴표를 붙입니다. GUI의 경로는 **브라우저를 연 PC가 아니라 프로그램을 실행하는 Linux 서버**의 경로입니다.
 
 `settings`에서 다운로드 파일을 둘 폴더, 원본 보관 폴더, 커스텀 OS 결과, 응답 ISO 결과 및 임시 폴더 경로를 지정할 수 있습니다. 지정만으로 파일을 자동 복사하거나 이동하지 않습니다.
 
@@ -168,7 +178,15 @@ Veeam 및 타사 라이선스를 확인하고 동의한 뒤 실행하세요. `ve
 --static-ip 192.0.2.10/24 --mac 00:50:56:00:00:01 --gateway 192.0.2.1 --dns 192.0.2.53
 ```
 
-MAC은 **설치 대상의 NIC** 주소입니다. Veeam 문서는 정적 IP를 MAC으로 매칭하므로, 첫 번째 NIC를 자동 추측하지 않습니다. DHCP가 기본입니다. 시간대는 `Asia/Seoul`이며 NTP 서버는 강제로 지정하지 않습니다. MFA는 최초 로그인에서 등록합니다.
+MAC은 **설치 대상의 NIC** 주소입니다. Veeam 문서는 정적 IP를 MAC으로 매칭하므로, 첫 번째 NIC를 자동 추측하지 않습니다. DHCP가 기본입니다. 게이트웨이가 IP 대역 밖에 있거나, 고정 IP 없이 MAC·게이트웨이·DNS만 지정하면 생성을 중단합니다.
+
+시간대 기본값은 `Asia/Seoul`입니다. 시간대와 NTP 서버를 바꾸려면 다음 옵션을 추가하세요. `--ntp`는 여러 번 지정할 수 있으며, 생략하면 NTP 설정을 넣지 않습니다. NTP 설정은 실제 Appliance에서 아직 검증하지 않았으므로 확인이 필요합니다.
+
+```bash
+--timezone Asia/Seoul --ntp time1.example.com --ntp 192.0.2.123
+```
+
+MFA는 최초 로그인에서 등록합니다.
 
 VM을 UEFI로 구성하고 첫 번째 CD/DVD에 Veeam 원본 ISO, 두 번째 CD/DVD에 생성한 `cidata` ISO를 연결합니다. 설치와 최초 설정을 마치면 두 ISO를 분리하고 응답 ISO를 안전하게 삭제하세요. 비밀번호는 평문 대신 `crypt(3)` 해시로 저장하지만 해시도 민감정보입니다.
 
@@ -193,6 +211,8 @@ Windows 원본, Veeam 원본, 응답 ISO를 각각 연결한 뒤 Windows에서 �
   --username labadmin --package openssh-server
 ```
 
+SSH 키로만 접속하게 하려면 `--ssh-key ~/.ssh/id_ed25519.pub`처럼 **공개키** 파일을 추가합니다. OpenSSH 서버를 설치하고 SSH 비밀번호 로그인을 차단합니다. 시간대는 `--timezone`으로 바꿉니다.
+
 원본 Ubuntu Server ISO에서 새 ISO를 만들고 미디어 루트에 `autoinstall.yaml`을 추가합니다. 기본적으로 Ubuntu 설치 중 디스크 변경 확인 화면이 나올 수 있습니다. 이를 건너뛰려면 부팅 시 커널 명령줄에 `autoinstall`을 추가해야 합니다. 사용자는 자신이 다운로드한 원본과 생성 결과의 사용 권한을 확인해야 합니다.
 
 ## 공식 지원 범위와 제한
@@ -211,7 +231,7 @@ Windows 원본, Veeam 원본, 응답 ISO를 각각 연결한 뒤 Windows에서 �
 
 ## 테스트 결과
 
-- **Unit / Integration**: 10개 자동 테스트 통과. 설치·실행, ISO 목록과 SHA-256, 경로 변경, 입력 검증, GUI 보안 검사를 포함합니다.
+- **Unit / Integration**: 20개 자동 테스트 통과. 설치·실행, ISO 목록과 SHA-256, 경로 변경, 입력 검증, 접속 토큰을 비롯한 GUI 보안 검사를 포함합니다.
 - **ISO Structure**: VSA/VIA Seed와 Windows 응답 ISO를 만들고 내부 파일을 다시 읽어 검증했습니다. Windows는 시험용 XML 템플릿을 사용했습니다.
 - **VM Boot**: 실제 Ubuntu Server 24.04.3 원본으로 만든 ISO가 QEMU BIOS·UEFI에서 GRUB 메뉴에 진입했으며, UEFI는 커널과 초기 부팅 단계까지 확인했습니다.
 - **실제 Veeam 설치**: 원본 ISO가 없어 수행하지 않았습니다.

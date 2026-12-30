@@ -1,13 +1,19 @@
 from __future__ import annotations
 
-import base64
 import ipaddress
 import json
 import re
 import secrets
 import subprocess
 import xml.etree.ElementTree as ET
+import zoneinfo
+from xml.parsers import expat
 from pathlib import Path
+
+
+MAX_XML_BYTES = 4 * 1024 * 1024
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+HOSTNAME = re.compile(rf"{_LABEL}(?:\.{_LABEL})*")
 
 
 class ProfileValidationError(ValueError):
@@ -40,7 +46,58 @@ def validate_mfa_secret(secret: str, field_name: str) -> None:
         raise ProfileValidationError(f"{field_name}: MFA secret must be 16 Base32 characters (A-Z, 2-7).")
 
 
-def _validate_network(ip_cidr: str, mac: str, gateway: str, dns_servers: list[str]) -> tuple[str, str, list[str]]:
+def validate_timezone(timezone: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)+", timezone):
+        raise ProfileValidationError("Timezone must use a region/city value such as Asia/Seoul.")
+    known = zoneinfo.available_timezones()  # empty when the host has no tzdata
+    if known and timezone not in known:
+        raise ProfileValidationError(f"Unknown timezone: {timezone}")
+    return timezone
+
+
+def validate_ntp_servers(servers: list[str]) -> list[str]:
+    result = [x.strip() for x in servers if x.strip()]
+    for server in result:
+        try:
+            ipaddress.ip_address(server)
+            continue
+        except ValueError:
+            pass
+        # All-numeric names are mistyped IPv4 addresses, not host names.
+        if len(server) > 253 or not HOSTNAME.fullmatch(server) or re.fullmatch(r"[0-9.]+", server):
+            raise ProfileValidationError(f"Invalid NTP server: {server}")
+    return result
+
+
+def parse_answer_xml(data: bytes) -> ET.Element:
+    """Parse an answer file, refusing DTDs (entity expansion) and huge input."""
+    if len(data) > MAX_XML_BYTES:
+        raise ProfileValidationError("The answer file is too large.")
+
+    def reject(*_args: object) -> None:
+        raise ProfileValidationError("DOCTYPE declarations are not allowed in answer files.")
+
+    checker = expat.ParserCreate()
+    checker.StartDoctypeDeclHandler = reject
+    try:
+        checker.Parse(data, True)
+        return ET.fromstring(data)
+    except (expat.ExpatError, ET.ParseError, LookupError) as exc:
+        raise ProfileValidationError(f"The answer file is not valid XML: {exc}") from exc
+
+
+def read_answer_xml(path: Path) -> bytes:
+    with Path(path).expanduser().open("rb") as f:
+        return f.read(MAX_XML_BYTES + 1)
+
+
+def reject_unused_network(static_ip: str, *values: object) -> None:
+    """Without this check a forgotten static IP silently becomes DHCP."""
+    if not static_ip.strip() and any(values):
+        raise ProfileValidationError("MAC, gateway and DNS only apply to a static IP. Specify the static IP or leave them empty.")
+
+
+def validate_network(ip_cidr: str, mac: str, gateway: str, dns_servers: list[str]) -> tuple[str, str, list[str]]:
     try:
         interface = ipaddress.ip_interface(ip_cidr)
     except ValueError as exc:
@@ -53,6 +110,14 @@ def _validate_network(ip_cidr: str, mac: str, gateway: str, dns_servers: list[st
         raise ProfileValidationError(f"Invalid gateway address: {exc}") from exc
     if gw.version != interface.version:
         raise ProfileValidationError("Gateway and IP address must use the same IP version.")
+    if gw == interface.ip:
+        raise ProfileValidationError("Gateway and static IP must be different addresses.")
+    net = interface.network
+    point_to_point = net.prefixlen >= net.max_prefixlen - 1
+    if not point_to_point and not gw.is_link_local and gw not in net:
+        raise ProfileValidationError(f"Gateway is outside the network {net}.")
+    if interface.version == 4 and not point_to_point and interface.ip in (net.network_address, net.broadcast_address):
+        raise ProfileValidationError("Static IP is the network or broadcast address.")
     parsed_dns: list[str] = []
     for value in dns_servers:
         try:
@@ -89,10 +154,12 @@ def build_appliance_files(
         raise ProfileValidationError("Appliance must be VSA or VIA.")
     if not accept_licenses:
         raise ProfileValidationError("Providing the VSA/VIA answer file accepts Veeam and third-party license agreements. Confirm acceptance before generating media.")
-    if not re.fullmatch(r"(?=.{1,63}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?", hostname):
+    if not (len(hostname) <= 63 and HOSTNAME.fullmatch(hostname)):
         raise ProfileValidationError("Hostname must be 1-63 characters, start and end with a letter or digit, and contain only letters, digits, dots, or hyphens.")
-    if not re.fullmatch(r"[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)+", timezone):
-        raise ProfileValidationError("Timezone must use a region/city value such as Asia/Seoul.")
+    validate_timezone(timezone)
+    if kind == "VSA" and (via_single_disk or via_iscsi or via_role != "vbproxy"):
+        raise ProfileValidationError("VIA role and disk options cannot be used with VSA.")
+    reject_unused_network(static_ip, first_nic_mac.strip(), gateway.strip(), dns_servers)
     validate_appliance_password(veeamadmin_password, "veeamadmin")
     validate_appliance_password(veeamso_password, "veeamso")
     if veeamadmin_password == veeamso_password:
@@ -109,7 +176,7 @@ def build_appliance_files(
     if veeamso_mfa:
         answer["veeamso"]["mfaSecretKey"] = veeamso_mfa
 
-    servers = [x.strip() for x in (ntp_servers or []) if x.strip()]
+    servers = validate_ntp_servers(ntp_servers or [])
     if servers:
         answer["ntp"] = {"servers": servers, "runSync": True}
 
@@ -146,12 +213,12 @@ def build_appliance_files(
         "meta-data": meta_data,
     }
     if static_ip.strip():
-        ip_value, gateway_value, dns_values = _validate_network(static_ip, first_nic_mac, gateway, dns_servers or [])
+        ip_value, gateway_value, dns_values = validate_network(static_ip, first_nic_mac, gateway, dns_servers or [])
         network = {
             "version": 2,
             "ethernets": {
                 "nic0": {
-                    "match": {"macaddress": first_nic_mac.lower()},
+                    "match": {"macaddress": first_nic_mac.strip().lower()},
                     "addresses": [ip_value],
                     "routes": [{"to": "0.0.0.0/0" if "." in ip_value else "::/0", "via": gateway_value}],
                 }
@@ -229,12 +296,7 @@ def build_windows_autounattend(*, language: str = "en-US", timezone: str = "Kore
 def configure_vbr_answer_file(template_path: Path, output_path: Path, *, accept_licenses: bool = False) -> Path:
     if not accept_licenses:
         raise ProfileValidationError("Explicit acceptance of all Veeam license agreements is required before generating the answer file.")
-    parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
-    try:
-        tree = ET.parse(template_path, parser=parser)
-    except ET.ParseError as exc:
-        raise ProfileValidationError(f"The Veeam answer-file template is not valid XML: {exc}") from exc
-    root = tree.getroot()
+    root = parse_answer_xml(read_answer_xml(template_path))
     if root.tag != "unattendedInstallationConfiguration":
         raise ProfileValidationError("Unexpected Veeam answer-file template root element.")
     if root.attrib.get("bundle", "").lower() != "vbr":

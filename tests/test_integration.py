@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from veeam_iso_builder import build
+from veeam_iso_builder import build, state
 from veeam_iso_builder.iso import create_data_iso, extract_iso_file, inspect_iso, sha256
 from veeam_iso_builder.media import Catalog
 from veeam_iso_builder.profiles import ProfileValidationError, build_appliance_files
@@ -90,6 +90,46 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(sha256(source),digest)
         cfg=json.loads(self.get(output,'autoinstall.yaml')); self.assertEqual(cfg['identity']['hostname'],'testbox'); self.assertTrue(cfg['identity']['password'].startswith('$6$'))
         self.assertNotIn('Test-password1!',json.dumps(cfg))
+    def test_catalog_expected_hash_partial_import_and_csv_formula(self):
+        a=self.root/'=cmd.iso'; create_data_iso(a,{'hello.txt':'hello'},'TEST'); catalog=Catalog()
+        with self.assertRaises(ValueError): catalog.add(str(a),expected='0'*64)
+        self.assertEqual(catalog.entries,[])
+        catalog.add(str(a),expected=sha256(a).upper())
+        self.assertTrue(catalog.verify(str(a),sha256(a))); self.assertFalse(catalog.verify(str(a),'0'*64))
+        with self.assertRaises(ValueError): catalog.verify(str(a),'short')
+        out=self.root/'c.csv'; catalog.export(out)
+        self.assertIn(",'=cmd.iso,",out.read_text()); self.assertEqual(out.stat().st_mode & 0o777,0o600)
+        items=self.root/'items.json'; items.write_text(json.dumps([{'path':str(self.root/'gone.iso')},'text',{'path':5},{'path':str(a)}]))
+        self.assertEqual(len(catalog.import_file(items)),1); self.assertEqual(len(catalog.failures),3)
+    def test_private_state_files(self):
+        old=os.umask(0)
+        try: save_settings({}); state.record('x','success')
+        finally: os.umask(old)
+        for name in ('settings.json','history.jsonl'): self.assertEqual((state.config_dir()/name).stat().st_mode & 0o777,0o600)
+        self.assertEqual(state.load_history()[0]['event'],'x')
+    def test_network_mistakes_are_rejected(self):
+        ok={'static_ip':'192.0.2.10/24','first_nic_mac':' 00:50:56:00:00:AB ','gateway':'192.0.2.1'}
+        self.assertIn('"00:50:56:00:00:ab"',build_appliance_files(appliance='VSA',**ok,**self.cfg())['network-config'])
+        for change in ({'gateway':'198.51.100.1'},{'gateway':'192.0.2.10'},{'static_ip':'192.0.2.255/24'},{'static_ip':''}):
+            with self.subTest(change), self.assertRaises(ProfileValidationError): build_appliance_files(appliance='VSA',**{**ok,**change},**self.cfg())
+        for extra in ({'via_single_disk':True},{'via_role':'veeam-lhr'},{'timezone':'Asia/Nowhere'},{'ntp_servers':['300.1.1.1']},{'ntp_servers':['a b']}):
+            with self.subTest(extra), self.assertRaises(ProfileValidationError): build_appliance_files(appliance='VSA',**extra,**self.cfg())
+        user=build_appliance_files(appliance='VSA',ntp_servers=['time.example.com','192.0.2.5'],timezone='Europe/Paris',**self.cfg())['user-data']
+        self.assertIn('time.example.com',user); self.assertIn('timezone: Europe/Paris',user)
+    def test_ubuntu_ssh_keys(self):
+        key='ssh-ed25519 '+'A'*68+' me@example'
+        base={'hostname':'h','username':'u','password':'Test-password1!','packages':[]}
+        self.assertEqual(json.loads(build.ubuntu_config(**base,ssh_keys=[key]))['ssh'],{'install-server':True,'authorized-keys':[key],'allow-pw':False})
+        self.assertNotIn('ssh',json.loads(build.ubuntu_config(**base,ssh_keys=[''])))
+        with self.assertRaises(ValueError) as err: build.ubuntu_config(**base,ssh_keys=['-----BEGIN OPENSSH PRIVATE KEY-----'])
+        self.assertNotIn('BEGIN',str(err.exception))
+    def test_answer_xml_rejects_doctype_and_size(self):
+        for text in ('<!DOCTYPE a [<!ENTITY b "c">]>'+TEMPLATE,TEMPLATE+' '*(4*1024*1024),'<broken'):
+            p=self.root/'t.xml'; p.write_text(text)
+            for args in ((p,None),(self.root/'good.xml',p)):
+                (self.root/'good.xml').write_text(TEMPLATE)
+                with self.assertRaises(ProfileValidationError): build.windows(self.root/'w.iso',None,*args,accept_veeam=True,accept_windows=True)
+        self.assertFalse((self.root/'w.iso').exists())
     def test_output_does_not_overwrite(self):
         p=self.root/'existing.iso'; p.write_text('keep')
         with self.assertRaises(FileExistsError): create_data_iso(p,{'a':'b'})
