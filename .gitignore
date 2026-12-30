@@ -18,3 +18,5 @@ user-data
 meta-data
 network-config
 veeam-*-autoinstall.json
+build/
+*.egg-info/

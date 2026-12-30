@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.0 — 2026-12-30
+
+### Security
+
+- **Changed:** the web UI requires an access token printed at startup. Previously any local account on the host could open the UI and create or read files as the user running it.
+- Settings, catalog, history and exported lists are created with mode `0600` from the start, and settings are replaced atomically.
+- CSV export neutralizes spreadsheet formulas in file names and volume labels.
+- Answer files with a DOCTYPE or over 4 MiB are rejected.
+- CI actions are pinned to commit hashes, with monthly Dependabot updates.
+
+### Added
+
+- `--sha256` for `media add` and `media verify` to compare with a vendor-published checksum.
+- `--timezone` and `--ntp` for appliances; `--timezone` and `--ssh-key` for Ubuntu. NTP is unverified on a real appliance.
+- `history` command, failed builds in the history, and `--version`.
+- Password confirmation in the web UI.
+
+### Fixed
+
+- Files that are not ISO images could be registered in the catalog.
+- One damaged file no longer stops a directory scan or import. **Changed:** both exit with 2 when entries were skipped.
+- An idle browser connection could block the whole web UI.
+- Malformed XML, damaged catalogs and non-ASCII form tokens caused tracebacks or dropped connections.
+- Network mistakes are rejected: a gateway outside the subnet, a network or broadcast address, and MAC, gateway or DNS without a static IP. VIA-only options with VSA were silently ignored.
+- `media remove` reports paths that are not in the catalog.
+
 ## 0.2.0 — 2026-12-13
 
 - Linux CLI and loopback web UI; per-user settings and build history.

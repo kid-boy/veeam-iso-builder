@@ -12,11 +12,11 @@ The project does not distribute or automatically download vendor ISOs or license
 
 ## Features
 
-- Register individual ISO files or scan directories; calculate SHA-256, identify duplicates, export/import JSON or CSV, and remove catalog entries without deleting source files. Filename/volume-based product identification is only a heuristic.
+- Register individual ISO files or scan directories, skipping and reporting damaged files; calculate SHA-256, compare it with a vendor-published value, identify duplicates, export/import JSON or CSV, and remove catalog entries without deleting source files. Filename/volume-based product identification is only a heuristic.
 - Generate separate `cidata` ISO files for VSA and VIA. Original Veeam appliance ISOs are not modified.
 - Create Windows response media using the VBR 13 answer-file template from your own Veeam ISO. Bundled PostgreSQL is selected; MSSQL is not offered.
-- Generate an Ubuntu Server custom ISO with media-root `autoinstall.yaml` and xorriso boot-image replay.
-- Use the same engine via CLI or a loopback-only browser UI. The application has no automatic ISO downloader.
+- Generate an Ubuntu Server custom ISO with media-root `autoinstall.yaml` and xorriso boot-image replay. Optionally install SSH public keys and disable SSH password login.
+- Use the same engine via CLI or a loopback-only browser UI protected by a per-run access token. Successful and failed builds are listed by `./run.sh history` without passwords or error text. The application has no automatic ISO downloader.
 
 ## Linux host for the builder
 
@@ -81,7 +81,7 @@ xorriso -version
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Check the virtual environment's Python version and the configured paths. Expect 10 tests and `OK` with no skips. The suite uses synthetic media and does not verify a Veeam product installation.
+Check the virtual environment's Python version and the configured paths. Expect 20 tests and `OK` with no skips. The suite uses synthetic media and does not verify a Veeam product installation.
 
 ## Run
 
@@ -89,12 +89,19 @@ Check the virtual environment's Python version and the configured paths. Expect 
 ./run.sh
 ```
 
-Open `http://127.0.0.1:8765/` on the host. For a headless server, use `ssh -L 8765:127.0.0.1:8765 user@server` and open that address locally. The web UI has no remote authentication; do not expose it publicly. Use `./run.sh --help` for CLI commands.
+Open the **complete address printed on the terminal**, including its token:
+
+```text
+Local UI: http://127.0.0.1:8765/?token=<changes on every start> (Ctrl+C to stop)
+```
+
+The token is exchanged for a cookie and leaves the address bar. Opening the page without it shows a token prompt. After a restart, use the new address. For a headless server, run `ssh -L 8765:127.0.0.1:8765 user@server` and open the printed address locally; both port numbers must match. The token keeps other local users of the same host out of the UI, so do not share the address. Traffic is plain HTTP: do not expose the port to a network. One operation runs at a time. Use `./run.sh --help` for CLI commands.
 
 ## Manage media
 
 ```bash
 ./run.sh media add /srv/iso/source.iso
+./run.sh media add /srv/iso/source.iso --sha256 <vendor SHA-256>
 ./run.sh media scan /mnt/nas/isos
 ./run.sh media list
 ./run.sh media inspect /srv/iso/source.iso
@@ -105,7 +112,7 @@ Open `http://127.0.0.1:8765/` on the host. For a headless server, use `ssh -L 87
 ./run.sh settings --set output /srv/iso-output
 ```
 
-Paths refer to the Linux machine running the application. `verify` compares with the hash calculated at registration; separately compare against trusted vendor checksums. Settings do not automatically copy or move files.
+Paths refer to the Linux machine running the application. `verify` compares with the hash calculated at registration. With `--sha256`, `add` and `verify` also require the vendor-published value, which you obtain from the vendor site: `add` refuses a mismatch, and `verify` prints `false` and exits with 2. `scan` and `import` skip unreadable entries, report them on standard error and exit with 2. Exported lists are readable only by their owner, and CSV values that a spreadsheet could run as formulas get a leading apostrophe. Settings do not automatically copy or move files.
 
 ## Target VM operating systems and resources
 
@@ -131,7 +138,7 @@ Read and accept the Veeam and third-party licenses first. Passwords are prompted
 ./run.sh appliance via --hostname lab-via --output /srv/iso/via-seed.iso --accept-licenses
 ```
 
-Static IP options include `--static-ip 192.0.2.10/24 --mac 00:50:56:00:00:01 --gateway 192.0.2.1 --dns 192.0.2.53`. The MAC must identify the **target** NIC; first-NIC enumeration is not assumed. DHCP is the default. Timezone defaults to Asia/Seoul; no NTP server is forced. Use a UEFI VM with the original vendor ISO and generated seed on separate CD/DVD drives, and remove both afterward.
+Static IP options include `--static-ip 192.0.2.10/24 --mac 00:50:56:00:00:01 --gateway 192.0.2.1 --dns 192.0.2.53`. The MAC must identify the **target** NIC; first-NIC enumeration is not assumed. DHCP is the default. Generation stops if the gateway is outside the subnet, or if MAC, gateway or DNS is given without a static IP. Timezone defaults to Asia/Seoul; change it with `--timezone`. Add NTP servers with a repeatable `--ntp SERVER`; none is set by default. The field names (`ntp.servers`, `ntp.runSync`) match the [13.2 unattended deployment example on Veeam Community](https://community.veeam.com/blogs-and-podcasts-57/veeam-software-appliance-v13-2-unattended-deployment-14427), but have not been verified on a real appliance. A failed time sync may fail the initial configuration, so choose servers the target can reach. Use a UEFI VM with the original vendor ISO and generated seed on separate CD/DVD drives, and remove both afterward.
 
 ## Windows VBR
 
@@ -149,6 +156,8 @@ The ISO contains separate Windows `Autounattend.xml`, Veeam `VbrAnswerFile_insta
   --output /srv/iso/ubuntu-custom.iso --hostname lab-ubuntu \
   --username labadmin --package openssh-server
 ```
+
+For key-only SSH access, add a **public** key file such as `--ssh-key ~/.ssh/id_ed25519.pub`. This installs OpenSSH and disables SSH password login. Use `--timezone` to change the timezone.
 
 The program creates a new ISO and adds `autoinstall.yaml` at its root. Ubuntu may request confirmation before modifying disks; to skip it add `autoinstall` to the boot kernel command line. This workflow is only for recognized Ubuntu Server ISOs; Debian preseed, Kickstart and arbitrary distributions are not implemented.
 

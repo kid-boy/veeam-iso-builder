@@ -12,11 +12,11 @@
 
 ## 功能
 
-- 注册单个 ISO 或递归扫描目录；计算 SHA-256、识别重复项、导入/导出 JSON 或 CSV。删除目录项不会删除源文件。产品类型仅根据文件名和卷标推测。
+- 注册单个 ISO 或递归扫描目录，跳过并报告损坏的文件；计算 SHA-256、与厂商公布的校验值比较、识别重复项、导入/导出 JSON 或 CSV。删除目录项不会删除源文件。产品类型仅根据文件名和卷标推测。
 - 分别创建 VSA 和 VIA 的 `cidata` 应答 ISO，不修改 Veeam 原始 Appliance ISO。
 - 使用用户自备的 VBR 13 应答模板创建 Windows 安装应答介质，选择随附 PostgreSQL，不提供 MSSQL 选项。
-- 创建包含根目录 `autoinstall.yaml` 的 Ubuntu Server 自定义 ISO，并使用 xorriso 保留引导结构。
-- CLI 和本机浏览器界面共用同一引擎；程序不包含自动 ISO 下载器。
+- 创建包含根目录 `autoinstall.yaml` 的 Ubuntu Server 自定义 ISO，并使用 xorriso 保留引导结构。可选择写入 SSH 公钥并禁用 SSH 密码登录。
+- CLI 和本机浏览器界面共用同一引擎；浏览器界面需要每次启动时更换的访问令牌。`./run.sh history` 显示成功和失败的构建记录，不含密码或错误正文。程序不包含自动 ISO 下载器。
 
 ## 运行构建工具的 Linux 主机
 
@@ -81,7 +81,7 @@ xorriso -version
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ```
 
-请确认虚拟环境中的 Python 版本和实际存储路径。当前版本应完成 10 项测试，显示 `OK` 且无跳过项。测试使用模拟介质，不验证实际的 Veeam 产品安装。
+请确认虚拟环境中的 Python 版本和实际存储路径。当前版本应完成 20 项测试，显示 `OK` 且无跳过项。测试使用模拟介质，不验证实际的 Veeam 产品安装。
 
 ## 运行
 
@@ -89,12 +89,19 @@ PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ./run.sh
 ```
 
-在主机浏览器打开 `http://127.0.0.1:8765/`。对于无图形界面的服务器，可使用 `ssh -L 8765:127.0.0.1:8765 user@server`，然后在本机打开同一地址。Web 界面没有远程身份验证，不要直接暴露到网络。CLI 帮助：`./run.sh --help`。
+请在浏览器中打开**终端显示的完整地址**（包含令牌）：
+
+```text
+Local UI: http://127.0.0.1:8765/?token=<每次启动都会变化> (Ctrl+C to stop)
+```
+
+令牌会换成 Cookie，并从地址栏消失。未带令牌访问时会显示令牌输入页面。重新启动后请使用新地址。对于无图形界面的服务器，可使用 `ssh -L 8765:127.0.0.1:8765 user@server`，然后在本机打开终端显示的地址，两端端口号必须相同。令牌用于阻止同一主机上的其他本地用户操作界面，请勿分享该地址。通信为未加密的 HTTP，不要直接暴露到网络。同一时间只执行一项操作。CLI 帮助：`./run.sh --help`。
 
 ## 管理 ISO
 
 ```bash
 ./run.sh media add /srv/iso/source.iso
+./run.sh media add /srv/iso/source.iso --sha256 <厂商 SHA-256>
 ./run.sh media scan /mnt/nas/isos
 ./run.sh media list
 ./run.sh media inspect /srv/iso/source.iso
@@ -105,7 +112,7 @@ PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ./run.sh settings --set output /srv/iso-output
 ```
 
-路径属于运行程序的 Linux 主机。`verify` 只比较注册时计算的哈希值；请自行对照厂商可信校验值。设置目录不会自动复制或移动文件。
+路径属于运行程序的 Linux 主机。`verify` 比较注册时计算的哈希值。使用 `--sha256` 时，`add` 和 `verify` 还会与厂商公布的值比较，该值请从厂商网站获取：不一致时 `add` 拒绝注册，`verify` 输出 `false` 并返回退出码 2。`scan` 和 `import` 会跳过无法读取的条目，在标准错误中列出，并返回退出码 2。导出的列表仅所有者可读；CSV 中可能被当作公式的值前会加单引号。设置目录不会自动复制或移动文件。
 
 ## 安装目标虚拟机的操作系统与资源
 
@@ -131,7 +138,7 @@ PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ./run.sh appliance via --hostname lab-via --output /srv/iso/via-seed.iso --accept-licenses
 ```
 
-静态地址可使用 `--static-ip 192.0.2.10/24 --mac 00:50:56:00:00:01 --gateway 192.0.2.1 --dns 192.0.2.53`。MAC 必须是**目标网卡**的地址；程序不猜测第一块网卡。默认 DHCP，时区 Asia/Seoul，不强制指定 NTP 服务器。请在 UEFI VM 中分别挂载厂商 ISO 和 Seed ISO，安装后移除两者。
+静态地址可使用 `--static-ip 192.0.2.10/24 --mac 00:50:56:00:00:01 --gateway 192.0.2.1 --dns 192.0.2.53`。MAC 必须是**目标网卡**的地址；程序不猜测第一块网卡。默认使用 DHCP。如果网关不在子网内，或未指定静态 IP 却指定了 MAC、网关或 DNS，程序会停止生成。默认时区为 Asia/Seoul，可用 `--timezone` 更改。可多次使用 `--ntp SERVER` 添加 NTP 服务器；默认不设置。字段名（`ntp.servers`、`ntp.runSync`）与 [Veeam 社区的 13.2 无人值守部署示例](https://community.veeam.com/blogs-and-podcasts-57/veeam-software-appliance-v13-2-unattended-deployment-14427)一致，但尚未在真实 Appliance 上验证。时间同步失败可能导致初始配置失败，请指定目标机器可以访问的服务器。请在 UEFI VM 中分别挂载厂商 ISO 和 Seed ISO，安装后移除两者。
 
 ## Windows VBR
 
@@ -149,6 +156,8 @@ PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
   --output /srv/iso/ubuntu-custom.iso --hostname lab-ubuntu \
   --username labadmin --package openssh-server
 ```
+
+如需仅用密钥登录 SSH，可添加**公钥**文件，例如 `--ssh-key ~/.ssh/id_ed25519.pub`。程序会安装 OpenSSH 并禁用 SSH 密码登录。可用 `--timezone` 更改时区。
 
 程序生成新的 ISO，并在介质根目录添加 `autoinstall.yaml`。Ubuntu 在修改磁盘前可能要求确认；如需跳过，请在启动时将 `autoinstall` 加入内核命令行。目前只支持可识别的 Ubuntu Server ISO，不支持 Debian preseed、Kickstart 或任意发行版。
 

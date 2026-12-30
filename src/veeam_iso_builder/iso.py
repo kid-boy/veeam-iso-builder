@@ -1,5 +1,6 @@
 """xorriso-only ISO generation and inspection. Never modifies source images."""
 from __future__ import annotations
+import errno
 import hashlib
 import os
 import shutil
@@ -22,7 +23,7 @@ def _run(args: list[str], cwd: Path | None = None) -> str:
     exe = shutil.which('xorriso')
     if not exe:
         raise ISOError('xorriso not found: install the xorriso package first.')
-    p = subprocess.run([exe, '-no_rc', *args], cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = subprocess.run([exe, '-no_rc', *args], cwd=cwd, text=True, errors='replace', stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if p.returncode:
         # Do not include stdout/stderr: it can contain answer file contents.
         raise ISOError(f'xorriso failed (exit {p.returncode}); check input ISO and available space.')
@@ -32,6 +33,11 @@ def inspect_iso(path: Path) -> dict:
     path = Path(path).expanduser().resolve(strict=True)
     if not path.is_file():
         raise ISOError('ISO path is not a file.')
+    with path.open('rb') as f:
+        # xorriso exits 0 for arbitrary files, so check the ISO 9660 signature first.
+        f.seek(16 * 2048)
+        if f.read(6)[1:] != b'CD001':
+            raise ISOError('Not an ISO 9660 image.')
     pvd = _run(['-indev', str(path), '-pvd_info'])
     boot = _run(['-indev', str(path), '-report_el_torito', 'plain'])
     fs = _run(['-indev', str(path), '-ls', '/'])
@@ -39,7 +45,6 @@ def inspect_iso(path: Path) -> dict:
     for line in pvd.splitlines():
         if 'Volume Id' in line:
             label = line.split(':', 1)[-1].strip().strip("'")
-    low = boot.lower()
     # Detection is based on the report, not a guarantee that the image boots.
     bios = any('bios' in line.lower() and 'boot img' in line.lower() for line in boot.splitlines())
     uefi = any(('uefi' in line.lower() or 'efi' in line.lower()) and 'boot img' in line.lower() for line in boot.splitlines())
@@ -53,7 +58,12 @@ def _install_output(temp: Path, output: Path, sensitive: bool) -> Path:
     else:
         os.chmod(temp, 0o644)
     # atomic no-replace: fails if another process created the output in the meantime
-    os.link(temp, output)
+    try:
+        os.link(temp, output)
+    except OSError as e:
+        if e.errno in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS):
+            raise ISOError('Output filesystem does not support hard links; choose a local ext4 or XFS directory.') from e
+        raise
     temp.unlink()
     return output
 

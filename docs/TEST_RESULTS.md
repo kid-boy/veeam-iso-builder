@@ -1,4 +1,10 @@
-# Test results — 2026-12-13
+# Test results
+
+## Version 0.3.0 — 2026-12-30
+
+All 20 automated tests passed locally on Ubuntu 24.04.5 with Python 3.13.18 and xorriso 1.5.6. They add coverage for the web access token, file permissions, checksum comparison, partial scans, CSV export, network validation, SSH keys and answer-file parsing. Genuine Ubuntu media, VM boots and Veeam products were **not** retested for this version.
+
+The sections below record version 0.2.0, tested on 2026-12-13 with its 10 tests.
 
 ## Verified builder environments
 
@@ -48,7 +54,7 @@ xorriso -version
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Check for `Ran 10 tests` and `OK` without skipped tests. For public reports, omit hostnames, local paths, credentials, answer files and ISO images.
+Check for `Ran 20 tests` and `OK` without skipped tests. For public reports, omit hostnames, local paths, credentials, answer files and ISO images.
 
 ## Remaining installation checks
 
