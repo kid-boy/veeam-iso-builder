@@ -101,6 +101,14 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn(",'=cmd.iso,",out.read_text()); self.assertEqual(out.stat().st_mode & 0o777,0o600)
         items=self.root/'items.json'; items.write_text(json.dumps([{'path':str(self.root/'gone.iso')},'text',{'path':5},{'path':str(a)}]))
         self.assertEqual(len(catalog.import_file(items)),1); self.assertEqual(len(catalog.failures),3)
+        b=self.root/'b.iso'; shutil.copy(a,b); batch=Catalog(self.root/'batch.json'); save=batch.save; calls=[]
+        def fail_once():
+            calls.append(1)
+            if len(calls)==1: raise OSError('disk full')
+            save()
+        batch.save=fail_once
+        added=batch.add_source('directory',str(self.root))
+        self.assertEqual(len(batch.failures),1); self.assertEqual(Catalog(batch.path).entries,added)
     def test_private_state_files(self):
         old=os.umask(0)
         try: save_settings({}); state.record('x','success')
@@ -120,6 +128,8 @@ class IntegrationTests(unittest.TestCase):
         key='ssh-ed25519 '+'A'*68+' me@example'
         base={'hostname':'h','username':'u','password':'Test-password1!','packages':[]}
         self.assertEqual(json.loads(build.ubuntu_config(**base,ssh_keys=[key]))['ssh'],{'install-server':True,'authorized-keys':[key],'allow-pw':False})
+        net={'static_ip':'192.0.2.10/24','mac':'00:50:56:00:00:01','gateway':'192.0.2.1','dns':['2001:db8::53']}
+        self.assertEqual(json.loads(build.ubuntu_config(**base,**net))['network']['ethernets']['nic0']['nameservers']['addresses'],['2001:db8::53'])
         self.assertNotIn('ssh',json.loads(build.ubuntu_config(**base,ssh_keys=[''])))
         with self.assertRaises(ValueError) as err: build.ubuntu_config(**base,ssh_keys=['-----BEGIN OPENSSH PRIVATE KEY-----'])
         self.assertNotIn('BEGIN',str(err.exception))

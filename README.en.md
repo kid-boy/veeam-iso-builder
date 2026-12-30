@@ -92,10 +92,10 @@ Check the virtual environment's Python version and the configured paths. Expect 
 Open the **complete address printed on the terminal**, including its token:
 
 ```text
-Local UI: http://127.0.0.1:8765/?token=<changes on every start> (Ctrl+C to stop)
+Local UI: http://127.0.0.1:8765/<token, changes on every start>/ (Ctrl+C to stop)
 ```
 
-The token is exchanged for a cookie and leaves the address bar. Opening the page without it shows a token prompt. After a restart, use the new address. For a headless server, run `ssh -L 8765:127.0.0.1:8765 user@server` and open the printed address locally; both port numbers must match. The token keeps other local users of the same host out of the UI, so do not share the address. Traffic is plain HTTP: do not expose the port to a network. One operation runs at a time. Use `./run.sh --help` for CLI commands.
+The token is carried only in the address, not in a cookie. It stays visible in the address bar and browser history, so take care when sharing your screen. Opening the page without it shows a token prompt. After a restart, use the new address. For a headless server, run `ssh -L 8765:127.0.0.1:8765 user@server` and open the printed address locally; both port numbers must match. The token keeps other local users of the same host out of the UI, so do not share the address. Traffic is plain HTTP: do not expose the port to a network. One operation runs at a time. Use `./run.sh --help` for CLI commands.
 
 ## Manage media
 

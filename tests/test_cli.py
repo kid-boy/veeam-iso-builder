@@ -21,7 +21,7 @@ class CLITests(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as err: urllib.request.urlopen('http://127.0.0.1:8765/',timeout=5)
                 self.assertEqual(err.exception.code,401)
                 opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
-                with opener.open(url,timeout=5) as r: self.assertEqual(r.status,200); self.assertEqual(r.url,'http://127.0.0.1:8765/')
+                with opener.open(url,timeout=5) as r: self.assertEqual(r.status,200); self.assertEqual(r.url,url)
             finally:
                 proc.terminate(); proc.communicate(timeout=5)
     def cli(self,home,*args):
@@ -29,7 +29,7 @@ class CLITests(unittest.TestCase):
         return subprocess.run(['./run.sh',*args],cwd=ROOT,env=env,capture_output=True,text=True,stdin=subprocess.DEVNULL)
     def test_version_history_and_partial_scan(self):
         with tempfile.TemporaryDirectory() as d:
-            self.assertIn('0.3.0',self.cli(d,'--version').stdout)
+            self.assertIn('0.3.1',self.cli(d,'--version').stdout)
             self.assertEqual(json.loads(self.cli(d,'history').stdout),[])
             (Path(d)/'broken.iso').write_text('not an iso')
             r=self.cli(d,'media','scan',d)

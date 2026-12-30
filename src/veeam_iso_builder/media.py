@@ -83,7 +83,11 @@ class Catalog:
                  'bios':info['bios'], 'uefi':info['uefi'], 'type':_classify(p.name, info['volume_label'], info['filesystem_listing']),
                  'duplicate_of':duplicate}
         self.entries.append(entry)
-        self.save()
+        try: self.save()
+        except BaseException:
+            # A later save in the same batch must not persist an entry reported as failed.
+            self.entries.pop()
+            raise
         return entry
 
     def add_source(self, provider: str, source: str) -> list[dict]:

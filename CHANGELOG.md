@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 — 2026-12-30
+
+- **Security:** the web access token is part of the address instead of a cookie. Browsers send `127.0.0.1` cookies to every port, so another local account's web server could capture and reuse the session.
+- Ubuntu images with a static IPv4 address accept IPv6 DNS servers again (regression in 0.3.0).
+- An ISO whose catalog entry could not be saved is no longer added by a later save in the same scan or import.
+
 ## 0.3.0 — 2026-12-30
 
 ### Security

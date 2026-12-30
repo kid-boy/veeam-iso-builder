@@ -97,7 +97,8 @@ def reject_unused_network(static_ip: str, *values: object) -> None:
         raise ProfileValidationError("MAC, gateway and DNS only apply to a static IP. Specify the static IP or leave them empty.")
 
 
-def validate_network(ip_cidr: str, mac: str, gateway: str, dns_servers: list[str]) -> tuple[str, str, list[str]]:
+def validate_network(ip_cidr: str, mac: str, gateway: str, dns_servers: list[str],
+                     *, same_family_dns: bool = True) -> tuple[str, str, list[str]]:
     try:
         interface = ipaddress.ip_interface(ip_cidr)
     except ValueError as exc:
@@ -124,7 +125,7 @@ def validate_network(ip_cidr: str, mac: str, gateway: str, dns_servers: list[str
             parsed = ipaddress.ip_address(value.strip())
         except ValueError as exc:
             raise ProfileValidationError(f"Invalid DNS address '{value}': {exc}") from exc
-        if parsed.version != interface.version:
+        if same_family_dns and parsed.version != interface.version:
             raise ProfileValidationError("DNS and IP address must use the same IP version.")
         parsed_dns.append(str(parsed))
     return str(interface), str(gw), parsed_dns

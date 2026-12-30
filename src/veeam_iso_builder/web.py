@@ -3,7 +3,6 @@ from __future__ import annotations
 import html
 import secrets
 import threading
-from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -12,8 +11,10 @@ from .media import Catalog
 from .state import config_dir, load_settings, save_settings
 
 TOKEN=secrets.token_urlsafe(32)  # CSRF, only visible inside an authenticated page
-ACCESS=secrets.token_urlsafe(32)  # printed on the terminal; loopback is shared by all local users
-SESSION=secrets.token_urlsafe(32)  # cookie value issued in exchange for ACCESS
+# Printed on the terminal and carried in the URL path: loopback is shared by all local
+# users. Not a cookie, because browsers send those to every port on 127.0.0.1, including
+# servers run by other local users. Referrer-Policy keeps the path from other origins.
+ACCESS=secrets.token_urlsafe(32)
 BUSY=threading.Lock()  # one operation at a time; pages stay readable meanwhile
 STYLE='body{font:15px system-ui,sans-serif;max-width:1100px;margin:2em auto;padding:0 1em;color:#172229}h1,h2{color:#126256}nav{display:flex;gap:1em;flex-wrap:wrap}form{display:inline-grid;vertical-align:top;gap:.5em;border:1px solid #cddbd8;border-radius:8px;padding:1em;margin:.4em;max-width:28em;width:90%}label{display:grid;gap:.2em}label.check{display:flex}input{box-sizing:border-box;padding:.5em;width:100%}input[type=checkbox]{width:auto}button{padding:.6em;background:#126256;color:white;border:0;border-radius:4px}.warn{background:#fff1cb;padding:1em}.notice{background:#dcefeb;padding:1em}.scroll{overflow:auto}td,th{border:1px solid #ddd;padding:.4em;vertical-align:top}pre{white-space:pre-wrap;overflow-wrap:anywhere}'
 
@@ -96,11 +97,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args): pass  # No secrets or query strings in logs.
     def valid_host(self):
         return self.headers.get('Host','') in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}')
-    def cookie_name(self): return f'veeam_iso_builder_{self.server.server_port}'
-    def authenticated(self):
-        try: item=SimpleCookie(self.headers.get('Cookie','')).get(self.cookie_name())
-        except CookieError: return False
-        return item is not None and same(item.value,SESSION)
+    def authenticated(self): return same(self.path,f'/{ACCESS}/')
     def send_html(self, text, status=200, headers=()):
         data=text.encode('utf-8','replace'); self.send_response(status)
         for name,value in (('Content-Type','text/html; charset=utf-8'),('Cache-Control','no-store'),('X-Content-Type-Options','nosniff'),('Referrer-Policy','same-origin'),('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"),('Content-Length',str(len(data))),*headers): self.send_header(name,value)
@@ -109,16 +106,16 @@ class Handler(BaseHTTPRequestHandler):
     def send_login(self):
         self.send_html(f'<!doctype html><html lang="ko"><meta charset="utf-8"><title>Veeam ISO Builder</title><style>{STYLE}</style><body><h1>Veeam ISO Builder</h1><p>프로그램을 실행한 터미널에 표시된 주소로 접속하거나 접속 토큰을 입력하세요.</p><form method="get" action="/"><label>접속 토큰<input name="token" type="password" autocomplete="off" required></label><button>접속</button></form></body></html>',401)
     def do_GET(self):
+        if not self.valid_host(): self.send_error(403); return
+        if self.authenticated(): self.send_page(); return
         url=urlsplit(self.path)
-        if not self.valid_host() or url.path!='/': self.send_error(403); return
+        if url.path!='/': self.send_error(403); return
         token=parse_qs(url.query).get('token',[''])[-1]
         if token and same(token,ACCESS):
-            # Redirect so the token does not stay in the address bar.
-            self.send_html('',303,(('Location','/'),('Set-Cookie',f'{self.cookie_name()}={SESSION}; HttpOnly; SameSite=Strict; Path=/'))); return
-        if not self.authenticated(): self.send_login(); return
-        self.send_page()
+            self.send_html('',303,(('Location',f'/{ACCESS}/'),)); return
+        self.send_login()
     def do_POST(self):
-        if not self.valid_host() or self.path!='/': self.send_error(403); return
+        if not self.valid_host(): self.send_error(403); return
         origin=self.headers.get('Origin')
         if origin and origin not in (f'http://127.0.0.1:{self.server.server_port}',f'http://localhost:{self.server.server_port}'): self.send_error(403); return
         if not self.authenticated(): self.send_login(); return
@@ -145,7 +142,7 @@ class Server(ThreadingHTTPServer):
 def serve(port=8765):
     if not 1 <= port <= 65535: raise ValueError('Invalid port')
     server=Server(('127.0.0.1',port),Handler)
-    print(f'Local UI: http://127.0.0.1:{server.server_port}/?token={ACCESS} (Ctrl+C to stop)',flush=True)
+    print(f'Local UI: http://127.0.0.1:{server.server_port}/{ACCESS}/ (Ctrl+C to stop)',flush=True)
     print('This address grants access to the UI. Do not share it.',flush=True)
     try: server.serve_forever()
     except KeyboardInterrupt: pass

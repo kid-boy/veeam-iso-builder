@@ -115,7 +115,7 @@ def ubuntu_config(hostname: str, username: str, password: str, packages: list[st
     if keys: data['ssh'] = {'install-server':True, 'authorized-keys':keys, 'allow-pw':False}
     if static_ip.strip():
         if ':' in static_ip: raise ValueError('Only IPv4 static networks are currently supported')
-        address, gw, servers = validate_network(static_ip, mac, gateway, dns or [])
+        address, gw, servers = validate_network(static_ip, mac, gateway, dns or [], same_family_dns=False)
         nic = {'match':{'macaddress':mac.strip().lower()}, 'addresses':[address],
                'routes':[{'to':'default','via':gw}]}
         if servers: nic['nameservers'] = {'addresses':servers}
