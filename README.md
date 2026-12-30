@@ -180,7 +180,7 @@ Veeam 및 타사 라이선스를 확인하고 동의한 뒤 실행하세요. `ve
 
 MAC은 **설치 대상의 NIC** 주소입니다. Veeam 문서는 정적 IP를 MAC으로 매칭하므로, 첫 번째 NIC를 자동 추측하지 않습니다. DHCP가 기본입니다. 게이트웨이가 IP 대역 밖에 있거나, 고정 IP 없이 MAC·게이트웨이·DNS만 지정하면 생성을 중단합니다.
 
-시간대 기본값은 `Asia/Seoul`입니다. 시간대와 NTP 서버를 바꾸려면 다음 옵션을 추가하세요. `--ntp`는 여러 번 지정할 수 있으며, 생략하면 NTP 설정을 넣지 않습니다. NTP 설정은 실제 Appliance에서 아직 검증하지 않았으므로 확인이 필요합니다.
+시간대 기본값은 `Asia/Seoul`입니다. 시간대와 NTP 서버를 바꾸려면 다음 옵션을 추가하세요. `--ntp`는 여러 번 지정할 수 있으며, 생략하면 NTP 설정을 넣지 않습니다. 항목 이름(`ntp.servers`, `ntp.runSync`)은 [Veeam 커뮤니티의 13.2 무인 배포 예시](https://community.veeam.com/blogs-and-podcasts-57/veeam-software-appliance-v13-2-unattended-deployment-14427)와 일치합니다. 실제 Appliance에서는 아직 검증하지 않았습니다. 시간 동기화에 실패하면 초기 설정도 실패할 수 있으므로, 설치 대상이 접근할 수 있는 NTP 서버를 지정하세요.
 
 ```bash
 --timezone Asia/Seoul --ntp time1.example.com --ntp 192.0.2.123

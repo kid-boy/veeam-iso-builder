@@ -138,7 +138,7 @@ Local UI: http://127.0.0.1:8765/?token=<每次启动都会变化> (Ctrl+C to sto
 ./run.sh appliance via --hostname lab-via --output /srv/iso/via-seed.iso --accept-licenses
 ```
 
-静态地址可使用 `--static-ip 192.0.2.10/24 --mac 00:50:56:00:00:01 --gateway 192.0.2.1 --dns 192.0.2.53`。MAC 必须是**目标网卡**的地址；程序不猜测第一块网卡。默认使用 DHCP。如果网关不在子网内，或未指定静态 IP 却指定了 MAC、网关或 DNS，程序会停止生成。默认时区为 Asia/Seoul，可用 `--timezone` 更改。可多次使用 `--ntp SERVER` 添加 NTP 服务器；默认不设置，且该设置尚未在真实 Appliance 上验证。请在 UEFI VM 中分别挂载厂商 ISO 和 Seed ISO，安装后移除两者。
+静态地址可使用 `--static-ip 192.0.2.10/24 --mac 00:50:56:00:00:01 --gateway 192.0.2.1 --dns 192.0.2.53`。MAC 必须是**目标网卡**的地址；程序不猜测第一块网卡。默认使用 DHCP。如果网关不在子网内，或未指定静态 IP 却指定了 MAC、网关或 DNS，程序会停止生成。默认时区为 Asia/Seoul，可用 `--timezone` 更改。可多次使用 `--ntp SERVER` 添加 NTP 服务器；默认不设置。字段名（`ntp.servers`、`ntp.runSync`）与 [Veeam 社区的 13.2 无人值守部署示例](https://community.veeam.com/blogs-and-podcasts-57/veeam-software-appliance-v13-2-unattended-deployment-14427)一致，但尚未在真实 Appliance 上验证。时间同步失败可能导致初始配置失败，请指定目标机器可以访问的服务器。请在 UEFI VM 中分别挂载厂商 ISO 和 Seed ISO，安装后移除两者。
 
 ## Windows VBR
 

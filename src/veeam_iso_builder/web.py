@@ -43,7 +43,7 @@ def page(message=''):
     body+=form('remove',input_('path','등록 삭제할 ISO 경로',required=True),'목록에서 삭제 (원본 유지)')+form('verify',input_('path','검증할 등록 ISO 경로',required=True)+input_('sha256','제품사 공식 SHA-256 (선택)'),'SHA-256 재검사')
     body+=form('import',input_('path','가져올 JSON/CSV 경로',required=True),'목록 가져오기')+form('export',input_('path','저장할 JSON/CSV 경로',required=True),'목록 내보내기')
     body+='<div class="scroll"><table><thead><tr><th>파일</th><th>종류</th><th>바이트</th><th>레이블</th><th>BIOS</th><th>UEFI</th><th>SHA-256</th><th>경로</th><th>중복</th></tr></thead><tbody>'+table+'</tbody></table></div>'
-    body+='<h2 id="appliance">VSA / VIA Seed ISO</h2><p>Veeam 13.2 공식 방식 · UEFI와 별도 CD/DVD 2개 · MFA는 최초 로그인에서 등록합니다. NTP는 실제 Appliance에서 아직 검증하지 않았습니다.</p>'
+    body+='<h2 id="appliance">VSA / VIA Seed ISO</h2><p>Veeam 13.2 공식 방식 · UEFI와 별도 CD/DVD 2개 · MFA는 최초 로그인에서 등록합니다. NTP 서버는 설치 대상이 접근할 수 있어야 하며, 실제 Appliance에서는 아직 검증하지 않았습니다.</p>'
     for kind in ('VSA','VIA'):
         extra=check('single','VIA 단일 디스크')+check('lhr','VIA Hardened Repository 역할') if kind=='VIA' else ''
         inner=input_('hostname','호스트 이름',required=True)+input_('output','결과 ISO 경로',value=str(Path(settings['output'])/(kind.lower()+'-seed.iso')),required=True)+input_('admin','veeamadmin 비밀번호','password',required=True)+input_('admin2','veeamadmin 비밀번호 확인','password',required=True)+input_('so','veeamso 비밀번호','password',required=True)+input_('so2','veeamso 비밀번호 확인','password',required=True)+zone+input_('ntp','NTP 서버 (선택, 쉼표 구분)')+network+extra+check('accept','Veeam 및 타사 라이선스 동의')
